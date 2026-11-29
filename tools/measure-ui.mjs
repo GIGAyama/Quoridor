@@ -5,12 +5,19 @@
  *   node tools/measure-ui.mjs [配るディレクトリ=dist]
  *
  * 「読んで分かること」はここでは測らない。読んでも分からないことだけを測る。
+ *
+ * ページの中で測る部分（コントラスト・タップ領域・横スクロール）は艦隊で共通の
+ * scanPage を使う。正本の写しなので、ここからは直さない（直すなら正本の側）。
+ * このファイルが持つのは、どの画面をどう歩くか・盤面のマスの扱い・集計と終了コード。
  */
 import { chromium } from 'playwright';
-import { INJECTED_MEASURE_SOURCE, serveDir } from './measure-lib.mjs';
+import { serveDir } from './measure-lib.mjs';
+import { scanPage } from '../.claude/skills/giga-measure/scripts/inpage.mjs';
 
 const ROOT = process.argv[2] || 'dist';
 const PORT = 4173;
+// タップ領域の下限。このリポジトリはずっと 44px で測ってきた（AUDIT.md の D9 も 44px）
+const TAP_MIN_PX = 44;
 
 // 実際に配備される端末の実効解像度
 const VIEWPORTS = [
@@ -90,13 +97,14 @@ const run = async () => {
   const server = await serveDir(new URL(`../${ROOT}/`, import.meta.url).pathname.replace(/\/$/, ''), PORT);
   const browser = await chromium.launch();
   const report = { contrast: [], tap: [], overflow: [], consoleErrors: [], cspViolations: [], failedRequests: [] };
+  // 「0 件でした」が「何も測っていない」ではないことを見分けるための、測った数
+  const checked = { texts: 0, taps: 0, imageBackgrounds: 0 };
 
   for (const vp of VIEWPORTS) {
     const context = await browser.newContext({
       viewport: { width: vp.width, height: vp.height },
       deviceScaleFactor: 2,
     });
-    await context.addInitScript(INJECTED_MEASURE_SOURCE);
     await context.addInitScript(() => {
       window.__cspViolations = [];
       document.addEventListener('securitypolicyviolation', (e) => {
@@ -116,10 +124,41 @@ const run = async () => {
       await walkTo(page, s.state, s.boardSize);
 
       const where = `${vp.name} / ${s.label}`;
-      for (const c of await page.evaluate('window.__giga.contrast()')) report.contrast.push({ where, ...c });
-      for (const t of await page.evaluate('window.__giga.tapTargets()')) report.tap.push({ where, ...t });
-      const ov = await page.evaluate('window.__giga.overflow()');
-      if (ov.overflowPx > 1) report.overflow.push({ where, ...ov });
+      const scan = await page.evaluate(scanPage, { tapMinPx: TAP_MIN_PX });
+      for (const c of scan.contrast) {
+        report.contrast.push({
+          where, text: c.text, selector: c.selector, color: c.color, bg: c.background,
+          fontPx: c.fontSizePx, bold: c.bold, ratio: c.ratio, need: c.required,
+        });
+      }
+      // 盤面のマスは「ボタン」ではなく、盤の大きさに従って伸び縮みする格子である。
+      // 9x9 を 320x568 の画面に収めると、どう組んでも 1マス 44px にはならない
+      // （盤だけで 400px 以上要る）。ボタンと同じ土俵で数えると、
+      // 直せるはずの操作ボタンの不良が盤面の数字に埋もれて見えなくなる。
+      // 分けて数え、盤面の実寸は実測値として別に報告する。
+      // マスかどうかは、返ってきた selector で要素を引き直して確かめる
+      // （selector に出るクラスは先頭の 2 つだけなので、文字列を眺めて決めると並び順に左右される）。
+      // 引き直せないときは操作ボタンの側に数える（黙って盤面に入れると、直すべきものを見落とす）。
+      const boardCell = await page.evaluate((sels) => sels.map((sel) => {
+        try {
+          return [...document.querySelectorAll(sel)].some((n) => n.classList.contains('board-cell'));
+        } catch {
+          return false;
+        }
+      }), scan.taps.map((t) => t.selector));
+      scan.taps.forEach((t, i) => report.tap.push({
+        where, selector: t.selector, text: t.label, w: t.width, h: t.height, isBoardCell: boardCell[i],
+      }));
+      const ov = scan.overflow;
+      const overflowPx = ov.scrollWidth - ov.clientWidth;
+      if (overflowPx > 1) {
+        report.overflow.push({
+          where, overflowPx, scrollWidth: ov.scrollWidth, clientWidth: ov.clientWidth, culprits: ov.offenders,
+        });
+      }
+      checked.texts += scan.checked.texts;
+      checked.taps += scan.checked.taps;
+      checked.imageBackgrounds += scan.skipped.imageBackgrounds;
       for (const v of await page.evaluate('window.__cspViolations')) report.cspViolations.push({ where, ...v });
     }
     await context.close();
@@ -141,11 +180,12 @@ const run = async () => {
     return [...m.values()].sort((a, b) => (a.ratio ?? a.h ?? 0) - (b.ratio ?? b.h ?? 0));
   };
 
-  // 操作ボタンと盤面のマスは分けて数える（盤面は物理的に 44px にできない。理由は measure-lib.mjs）
+  // 操作ボタンと盤面のマスは分けて数える（盤面は物理的に 44px にできない。理由は上の測るところ）
   const tapControls = report.tap.filter((t) => !t.isBoardCell);
   const tapBoard = report.tap.filter((t) => t.isBoardCell);
 
   const out = {
+    checked,
     contrastTotal: report.contrast.length,
     contrast: group(report.contrast, (r) => `${r.selector}|${r.color}|${r.bg}|${r.text}`),
     tapControlsTotal: tapControls.length,
@@ -161,6 +201,7 @@ const run = async () => {
   const bad = out.contrastTotal + out.tapControlsTotal + out.overflow.length +
               out.consoleErrors.length + out.cspViolations.length;
   console.error(`\n== 合計 ==\nコントラスト ${out.contrastTotal} 件 / 操作ボタンのタップ ${out.tapControlsTotal} 件 / 横スクロール ${out.overflow.length} 件 / JSエラー ${out.consoleErrors.length} 件 / CSP違反 ${out.cspViolations.length} 件`);
+  console.error(`（測った数）文字 ${checked.texts} か所 / 押せるもの ${checked.taps} 個 / 絵の地で比を出せなかった文字 ${checked.imageBackgrounds} か所`);
   if (tapBoard.length) {
     const sizes = [...new Set(tapBoard.map((t) => `${t.w}x${t.h}px`))].join(', ');
     console.error(`（参考・判定には含めない）盤面のマスが 44px 未満になる組み合わせ ${tapBoard.length} 件: ${sizes}`);

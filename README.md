@@ -89,8 +89,8 @@ Vite + React 製のPWA（プログレッシブウェブアプリ）として動�
 ├── tests/
 │   └── rules.test.mjs         # ゲームの決まりのテスト
 ├── tools/                     # 実測ツール（実ブラウザで測る）
-│   ├── measure-lib.mjs        #   実測ツール共通（配信サーバ・ブラウザ起動・集計）
-│   ├── measure-ui.mjs         #   コントラスト・タップ領域・横スクロール・CSP違反（5端末幅 × 8画面）
+│   ├── measure-lib.mjs        #   実測ツール共通（配信サーバ）
+│   ├── measure-ui.mjs         #   コントラスト・タップ領域・横スクロール・CSP違反（5端末幅 × 8画面）。ページの中の測り方は giga-measure の共通部品（scanPage）
 │   ├── measure-pwa.mjs        #   登録・更新・圏外・他アプリのキャッシュ
 │   ├── measure-a11y.mjs       #   キーボードだけで駒を動かし、カベを置けるか・モーダルの作法
 │   ├── measure-icons.mjs      #   透明・maskable のセーフゾーン（画素を数える）
