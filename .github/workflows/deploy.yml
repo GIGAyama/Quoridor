@@ -14,12 +14,15 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# ⚠️ 上げる（build）と公開する（deploy）は、ジョブを分けておく。
+#    1 つのジョブで続けて走らせると、上げた 0.1 秒後に公開の段が成果物を探しにいき、
+#    まだ一覧に出ていなくて「No artifacts named "github-pages" were found」で落ちる。
+#    2026-11-29 は 08:00・20:52・21:10 と 3 回続けてこれで落ち、直したアプリが公開されなかった
+#    （同じ日、1 つのジョブの tsubomi-learning・KANA_Master・Music-production_studio も落ちた。
+#    分けてある Quarto・Werewolf などは 1 回も落ちていない）。
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -38,6 +41,14 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
