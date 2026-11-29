@@ -141,8 +141,11 @@ const validateWall = (r, c, orientation, walls, boardSize, players) => {
 const PlayerPanel = ({ player, turn, winner, wallsLeft }) => {
   const isTurn = turn === player && !winner;
   const isP1 = player === 1;
+  // 番でない側は、枠と影を消して控えめに見せる。opacity で薄めると中の文字まで薄まり、
+  // 「赤チーム」や「左へ進め！」が水玉の地の上で 3.4〜3.7 しか出ない（読めない子が出る）。
+  // 地の白も 60% だと赤の文字が水玉の上で 4.35 に落ちるので、80% にしてある。
   return (
-    <div className={`player-panel p-3 rounded-2xl border-2 transition-all duration-300 ${isTurn ? 'bg-white shadow-xl scale-105 ring-4' : 'bg-white/60 opacity-80 border-transparent'} ${isP1 ? (isTurn ? 'border-blue-400 ring-blue-300' : '') : (isTurn ? 'border-red-400 ring-red-300' : '')}`}>
+    <div className={`player-panel p-3 rounded-2xl border-2 transition-all duration-300 ${isTurn ? 'bg-white shadow-xl scale-105 ring-4' : 'bg-white/80 border-transparent'} ${isP1 ? (isTurn ? 'border-blue-400 ring-blue-300' : '') : (isTurn ? 'border-red-400 ring-red-300' : '')}`}>
       <div className={`panel-title font-bold text-center ${isP1 ? 'text-blue-600' : 'text-red-600'}`}>
         <span>{isP1 ? <R t="青" r="あお" /> : <R t="赤" r="あか" />}チーム</span>
       </div>
@@ -825,7 +828,9 @@ export default function App() {
         {screen === 'setup' ? (
           <div className="flex-grow flex items-center justify-center p-4">
             <div className="bg-white/95 backdrop-blur-sm p-6 sm:p-8 rounded-3xl shadow-xl w-full max-w-md text-center border-4 border-white">
-              <h2 className="fs-title font-black text-blue-600 mb-2 animate-pulse"><span><R t="道" r="みち"/>を<R t="切" r="き"/>り<R t="拓" r="ひら"/>け！</span></h2>
+              {/* 見出しは点滅させない。animate-pulse は文字を半分まで薄くするので、
+                  そのあいだは見出しもふりがなも読めない（比 2.1 まで落ちる）。 */}
+              <h2 className="fs-title font-black text-blue-600 mb-2"><span><R t="道" r="みち"/>を<R t="切" r="き"/>り<R t="拓" r="ひら"/>け！</span></h2>
               <p className="text-gray-500 mb-6 font-medium"><span><R t="相手" r="あいて"/>のゴールを<R t="目指" r="めざ"/>す<R t="対戦" r="たいせん"/>パズル</span></p>
               
               <div className="bg-gray-50 p-4 rounded-2xl mb-4 text-left border border-gray-100">
